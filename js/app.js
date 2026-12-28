@@ -303,7 +303,6 @@ function vLobby() {
   const open = ui.lobby.filter(r => !r.closed && now - r.created < E.ROOM_TTL && r.created < now + 60000).sort((a, b) => b.created - a.created);
   const q = (ui.lobbyQuery || '').trim().toLowerCase();
   const shown = q ? open.filter(r => (r.name + ' ' + r.ownerName).toLowerCase().includes(q)) : open;
-  const status = ui.peers > 0 ? 'Connected to sync' : connecting() ? 'Connecting to the sync server' : 'Can’t reach the sync server';
   return `<div class="screen">
     <div class="row">${brand()}<div class="row" style="margin-left:auto;gap:4px">${installButton('btn btn-sm')}<button class="btn btn-quiet btn-sm" data-act="edit-name">${esc(me.name)}</button></div></div>
     ${hero('hero:lobby')}
@@ -328,7 +327,6 @@ function vLobby() {
         <div class="row"><input class="input grow" id="f-code" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="12"><button class="btn" type="submit">Find</button></div>
       </div>
     </form>
-    <p class="small muted">${status}. <a href="#" data-act="relays">Sync server</a></p>
     ${credit()}
   </div>`;
 }
