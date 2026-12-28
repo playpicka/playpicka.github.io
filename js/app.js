@@ -185,6 +185,7 @@ function recompute() {
     }
     prevScores.set(m.id, { ...m.score });
   }
+  if (document.getElementById('pick-body')) renderPick();
   if (state.closed) { ui.screen = 'ended'; }
   else if (ui.screen === 'ended') ui.screen = 'room';
   render();
@@ -405,7 +406,8 @@ function setupCard() {
   return `<section class="setup">
     <h2>${host ? 'Get the courts going' : 'Waiting for the hosts to start'}</h2>
     <ol class="steps">${steps.map(([done, t], i) => `<li class="${done ? 'done' : ''}"><span class="tick">${done ? I.check : i + 1}</span>${esc(t)}</li>`).join('')}</ol>
-    ${host ? `<div class="row"><button class="btn btn-primary grow" data-act="start" ${players >= needed ? '' : 'disabled'}>Start games</button><button class="btn" data-act="tab" data-tab="players">Add players</button></div>` : ''}
+    ${host ? `<div class="row"><button class="btn btn-primary grow" data-act="start" ${players >= needed ? '' : 'disabled'}>Start games</button><button class="btn" data-act="tab" data-tab="players">Add players</button></div>
+    <p class="hint">Want to choose who plays first? Tap Pick players on a court below. Courts you don’t pick get filled automatically when you start.</p>` : ''}
   </section>`;
 }
 
@@ -413,7 +415,7 @@ function courtCard(c) {
   const host = isHost();
   const m = E.liveOn(state, c.id);
   const label = E.courtLabel(c);
-  const fmt = m?.short ? 'Singles for now' : c.format === 'singles' ? 'Singles' : 'Doubles';
+  const fmt = (m?.short ? 'Singles for now' : c.format === 'singles' ? 'Singles' : 'Doubles') + (c.hold ? ', hand-pick' : '');
   let inner;
   if (m) {
     inner = `<div class="rally" data-key="court:${esc(m.id)}" data-a="${m.A.length}" data-b="${m.B.length}"></div>
@@ -422,10 +424,18 @@ function courtCard(c) {
       ${m.stays ? `<div class="court-foot">${esc(teamNames(m, 'A'))} holding the court, ${plural(m.stays, 'win')} in a row</div>` : ''}
       ${!c.active ? `<div class="court-foot"><span class="closing">Closing after this game</span>${host ? `<button class="btn btn-sm btn-quiet" data-act="court-restore" data-id="${esc(c.id)}">Keep open</button>` : ''}</div>` : ''}`;
   } else {
-    const need = c.format === 'singles' || state.settings.shortHanded === 'singles' ? (c.format === 'singles' ? 2 : 2) : 4;
+    const need = c.format === 'singles' ? 2 : state.settings.shortHanded === 'singles' ? 2 : 4;
     const have = E.queue(state).length;
-    const msg = !state.started ? 'Games start when a host taps Start.' : `Waiting for ${plural(Math.max(1, need - have), 'more player')}.`;
-    inner = `<div class="court-empty"><p>${msg}</p>${host && state.started ? `<button class="btn btn-sm" data-act="tab" data-tab="players" style="justify-self:start">${I.plus}Add players</button>` : ''}</div>`;
+    const canAuto = have >= need;
+    let msg;
+    if (!c.active) msg = 'Closed.';
+    else if (!state.started) msg = host ? 'Pick who plays here first, or tap Start games and every court gets a fair automatic pick.' : 'Waiting for the hosts to start.';
+    else if (c.hold) msg = host ? 'Set to hand-pick. Choose the next players, or let the app pick.' : 'Waiting for a host to pick the next players.';
+    else msg = `Waiting for ${plural(Math.max(1, need - have), 'more player')}.`;
+    inner = `<div class="court-empty"><p>${msg}</p>
+      ${host && c.active ? `<div class="pick-row"><button class="btn" data-act="pick" data-id="${esc(c.id)}" ${have >= 2 ? '' : 'disabled'}>Pick players</button><button class="btn" data-act="autofill" data-id="${esc(c.id)}" ${canAuto ? '' : 'disabled'}>Auto-pick</button></div>` : ''}
+      ${host && state.started && !canAuto && !c.hold ? `<button class="btn btn-sm btn-quiet" data-act="tab" data-tab="players" style="justify-self:start">${I.plus}Add players</button>` : ''}
+    </div>`;
   }
   return `<article class="court">
     <div class="court-head"><h2>${esc(label)}</h2><span class="fmt">${fmt}</span>${host ? `<button class="icon-btn" data-act="court-menu" data-id="${esc(c.id)}" aria-label="Options for ${esc(label)}">${I.more}</button>` : ''}</div>
@@ -544,9 +554,37 @@ function standings() {
     .sort((a, b) => b.wins - a.wins || (b.wins / b.games) - (a.wins / a.games) || a.losses - b.losses || a.name.localeCompare(b.name));
 }
 
+// Rank with ties: same wins, win rate and losses share a place (1, 1, 3...).
+function ranked(rows) {
+  let rank = 0;
+  return rows.map((p, i) => {
+    const prev = rows[i - 1];
+    if (!prev || prev.wins !== p.wins || prev.losses !== p.losses || prev.games !== p.games) rank = i + 1;
+    return { p, rank };
+  });
+}
+const ORD = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 >> 3 ^ 1) && n % 10] || 'th');
+function placeIcon(rank) {
+  if (rank > 5) return '';
+  const label = `${ORD(rank)} place`;
+  if (rank <= 3) {
+    const cls = ['gold', 'silver', 'bronze'][rank - 1];
+    return `<svg class="place ${cls}" viewBox="0 0 24 24" role="img" aria-label="${label}"><title>${label}</title>
+      <path d="M7 3.5h10v5.2a5 5 0 0 1-10 0V3.5Z" fill="currentColor"/>
+      <path d="M7 5.5H4.5a3 3 0 0 0 3.3 3.6M17 5.5h2.5a3 3 0 0 1-3.3 3.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M10.6 13.4h2.8l.5 3.4h-3.8l.5-3.4Z" fill="currentColor"/>
+      <rect x="7.5" y="17.6" width="9" height="2.9" rx="1" fill="currentColor"/>
+      <path d="M9.4 5.6v2.6a2.6 2.6 0 0 0 1.4 2.3" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.3" stroke-linecap="round"/></svg>`;
+  }
+  return `<svg class="place medal" viewBox="0 0 24 24" role="img" aria-label="${label}"><title>${label}</title>
+    <path d="M8 2.5h3l1.6 5.2-2.8 1.2L8 2.5ZM16 2.5h-3l-1.6 5.2 2.8 1.2L16 2.5Z" fill="currentColor" opacity=".55"/>
+    <circle cx="12" cy="14.5" r="6" fill="currentColor"/>
+    <text x="12" y="17.6" text-anchor="middle" font-size="8.5" font-weight="800" fill="#0B1120" font-family="Figtree, sans-serif">${rank}</text></svg>`;
+}
+
 function standingsTable(rows) {
-  return `<table class="table"><thead><tr><th scope="col">Player</th><th class="n" scope="col">Games</th><th class="n" scope="col">Won</th><th class="n" scope="col">Lost</th></tr></thead>
-    <tbody>${rows.map(p => `<tr><td>${esc(p.name)}</td><td class="n">${p.games}</td><td class="n">${p.wins}</td><td class="n">${p.losses}</td></tr>`).join('')}</tbody></table>`;
+  return `<table class="table standings"><thead><tr><th scope="col">Player</th><th class="ic" scope="col"><span class="sr">Place</span></th><th class="n" scope="col">Games</th><th class="n" scope="col">Won</th><th class="n" scope="col">Lost</th></tr></thead>
+    <tbody>${ranked(rows).map(({ p, rank }) => `<tr class="${rank <= 3 ? 'top' : ''}"><td class="pl">${esc(p.name)}</td><td class="ic">${placeIcon(rank)}</td><td class="n">${p.games}</td><td class="n">${p.wins}</td><td class="n">${p.losses}</td></tr>`).join('')}</tbody></table>`;
 }
 
 function tResults() {
@@ -628,10 +666,12 @@ function courtSheet(id) {
     <div class="field"><label for="ct-name">Court name <span class="muted">(optional)</span></label><input class="input" id="ct-name" name="name" maxlength="24" value="${esc(c.name)}" placeholder="Court ${c.n}"></div>
     <div class="field"><span class="label">Game type</span><div class="seg">${seg('cfmt', [['doubles', 'Doubles'], ['singles', 'Singles']], c.format)}</div>
       ${m ? '<p class="hint">Changes apply from the next game on this court.</p>' : ''}</div>
+    <div class="field"><span class="label">Next players on this court</span><div class="seg">${seg('chold', [['auto', 'Auto-pick'], ['hold', 'I’ll pick']], c.hold ? 'hold' : 'auto')}</div>
+      <p class="hint">${c.hold ? 'After each game, this court waits for a host to choose.' : 'After each game, the app picks the next fair game right away.'}</p></div>
     ${m ? `<button type="button" class="btn btn-quiet" data-act="cancel-match" data-m="${esc(m.id)}" style="justify-self:start">Cancel the current game</button>` : ''}
     <div class="sheet-actions">${c.active ? `<button type="button" class="btn btn-danger spacer" data-act="court-remove" data-id="${esc(id)}">Close court</button>` : `<button type="button" class="btn spacer" data-act="court-restore" data-id="${esc(id)}">Reopen court</button>`}
     <button class="btn btn-primary" type="submit">Save</button></div>
-  </form>`, root => { root._draft = { cfmt: c.format }; });
+  </form>`, root => { root._draft = { cfmt: c.format, chold: c.hold ? 'hold' : 'auto' }; });
 }
 
 function playerSheet(id) {
@@ -656,6 +696,65 @@ function fixSheet(mid) {
     <p class="muted">Switching the winner updates everyone’s wins and losses. The games that came after stay as they are.</p>
     <div class="sheet-actions"><button class="btn btn-quiet spacer" data-act="close-sheet">Keep it</button><button class="btn btn-primary" data-act="fix-do" data-m="${esc(mid)}" data-t="${other}">${esc(teamNames(m, other))} won</button></div>
   </div>`);
+}
+
+// ---------- hand-pick players ----------
+const pick = { court: null, A: [], B: [], singles: false };
+function pickSheet(courtId) {
+  const c = state.courts.find(c => c.id === courtId); if (!c) return;
+  Object.assign(pick, { court: courtId, A: [], B: [], singles: c.format === 'singles' });
+  openSheet(`Pick players for ${E.courtLabel(c)}`, '<div class="form" id="pick-body"></div>');
+  renderPick();
+}
+function pickAvailable() {
+  const chosen = new Set([...pick.A, ...pick.B]);
+  return E.queue(state).filter(p => !chosen.has(p.id));
+}
+function renderPick() {
+  const body = document.getElementById('pick-body'); if (!body || !state) return;
+  const size = pick.singles ? 1 : 2;
+  // drop anyone who started playing elsewhere or left while the sheet was open
+  const free = new Set(E.queue(state).map(p => p.id));
+  pick.A = pick.A.filter(id => free.has(id)); pick.B = pick.B.filter(id => free.has(id));
+  const full = pick.A.length === size && pick.B.length === size;
+  const slot = (t, i) => {
+    const id = pick[t][i], p = id && state.players.get(id);
+    return p ? `<button type="button" class="slot filled" data-act="pick-remove" data-t="${t}" data-i="${i}" aria-label="Remove ${esc(p.name)}">${skillBars(p.skill)}<span class="n">${esc(p.name)}</span>${I.close}</button>`
+             : `<div class="slot">Empty</div>`;
+  };
+  const team = t => `<div class="pick-team ${t === 'B' ? 'b' : ''}"><div class="pick-team-head"><span class="chip" aria-hidden="true">${t}</span>Team ${t}</div>${Array.from({ length: size }, (_, i) => slot(t, i)).join('')}</div>`;
+  const avail = pickAvailable();
+  body.innerHTML = `
+    <div class="seg">${seg('pfmt', [['doubles', 'Doubles'], ['singles', 'Singles']], pick.singles ? 'singles' : 'doubles')}</div>
+    <div class="pick-teams">${team('A')}${team('B')}</div>
+    <div class="pick-row">
+      <button type="button" class="btn" data-act="pick-random" ${avail.length && !full ? '' : 'disabled'}>Fill randomly</button>
+      <button type="button" class="btn" data-act="pick-balance" ${full && size === 2 ? '' : 'disabled'}>Balance teams</button>
+    </div>
+    <div class="field"><span class="label">Tap to add${full ? '' : ` to Team ${pick.A.length <= pick.B.length && pick.A.length < size ? 'A' : 'B'}`}</span>
+      ${avail.length ? `<div class="list">${avail.map(p => `<button type="button" class="list-row" data-act="pick-add" data-id="${esc(p.id)}" ${full ? 'disabled' : ''}>
+        <div class="grow"><div class="title row" style="gap:8px"><span>${esc(p.name)}</span>${skillBars(p.skill)}</div><div class="sub">${p.games ? `Played ${plural(p.games, 'game')}` : 'No games yet'}</div></div>
+        <span class="trail">${I.plus}</span></button>`).join('')}</div>` : '<p class="muted">Everyone else is on court right now.</p>'}
+    </div>
+    <div class="sheet-actions"><button type="button" class="btn btn-quiet spacer" data-act="pick-clear" ${pick.A.length + pick.B.length ? '' : 'disabled'}>Clear</button>
+      <button type="button" class="btn btn-primary" data-act="pick-go" ${full ? '' : 'disabled'}>Start this game</button></div>`;
+}
+function pickAdd(id) {
+  const size = pick.singles ? 1 : 2;
+  if (pick.A.length <= pick.B.length && pick.A.length < size) pick.A.push(id);
+  else if (pick.B.length < size) pick.B.push(id);
+  else if (pick.A.length < size) pick.A.push(id);
+}
+function shuffle(a) { const r = a.slice(); for (let i = r.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [r[i], r[j]] = [r[j], r[i]]; } return r; }
+function balancePick() {
+  const ids = [...pick.A, ...pick.B]; if (ids.length !== 4) return;
+  const sk = id => state.players.get(id)?.skill || 2;
+  const [a, b, c, d] = ids;
+  const options = [[[a, b], [c, d]], [[a, c], [b, d]], [[a, d], [b, c]]];
+  const diff = ([A, B]) => Math.abs(sk(A[0]) + sk(A[1]) - sk(B[0]) - sk(B[1]));
+  const best = options.map(o => [diff(o), o]).sort((x, y) => x[0] - y[0]);
+  const ties = best.filter(o => o[0] === best[0][0]);
+  [pick.A, pick.B] = ties[crypto.getRandomValues(new Uint32Array(1))[0] % ties.length][1];
 }
 
 function personSheet(pub, name) {
@@ -740,6 +839,7 @@ const actions = {
     const g = el.dataset.seg, v = el.dataset.v;
     if (g === 'fmt') { ui.createFormat = v; render(); return; }
     if (g === 'after') { ui.createAfter = v; render(); return; }
+    if (g === 'pfmt') { pick.singles = v === 'singles'; pick.A = pick.A.slice(0, pick.singles ? 1 : 2); pick.B = pick.B.slice(0, pick.singles ? 1 : 2); renderPick(); return; }
     const root = $sheet.firstElementChild?.nextElementSibling || $sheet;
     $sheet._draft = { ...($sheet._draft || {}), [g]: v };
     el.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
@@ -788,6 +888,22 @@ const actions = {
   'leave-do': () => leaveRoom(),
   'done': () => leaveRoom(),
   'close-sheet': () => closeSheet(),
+  'pick': el => pickSheet(el.dataset.id),
+  'autofill': el => { send('courts.autofill', { id: el.dataset.id }); },
+  'pick-add': el => { pickAdd(el.dataset.id); renderPick(); },
+  'pick-remove': el => { pick[el.dataset.t].splice(+el.dataset.i, 1); renderPick(); },
+  'pick-clear': () => { pick.A = []; pick.B = []; renderPick(); },
+  'pick-random': () => { const size = pick.singles ? 1 : 2; for (const p of shuffle(pickAvailable())) { if (pick.A.length === size && pick.B.length === size) break; pickAdd(p.id); } renderPick(); },
+  'pick-balance': () => { balancePick(); renderPick(); },
+  'pick-go': async el => {
+    const c = state.courts.find(c => c.id === pick.court);
+    const op = await send('match.manual', { court: pick.court, A: pick.A.slice(), B: pick.B.slice() });
+    closeSheet();
+    setTimeout(() => {
+      const ok = [...state.matches.keys()].some(k => k.includes('.' + op.id + '.'));
+      toast(ok ? `Game on at ${c ? E.courtLabel(c) : 'the court'}` : 'That court or those players were just taken. Try again.');
+    }, 300);
+  },
   'install': () => startInstall(),
   'install-done': () => { install.installed = true; LS.set('picka.installed', true); closeSheet(); render(); },
   'copy-page': async () => { try { await navigator.clipboard.writeText(location.href); toast('Link copied. Paste it in your browser.'); } catch { toast(location.href); } },
@@ -862,6 +978,7 @@ const forms = {
     const name = f.name.value.trim();
     if (name !== c.name) send('courts.rename', { id, name });
     if (d.cfmt && d.cfmt !== c.format) send('courts.format', { id, format: d.cfmt });
+    if (d.chold && (d.chold === 'hold') !== !!c.hold) send('courts.hold', { id, hold: d.chold === 'hold' });
     closeSheet();
   },
   player: f => {

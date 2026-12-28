@@ -311,3 +311,28 @@ button.list-row:hover { background: var(--surface-2); }
 [data-act="edit-name"] { max-width: 9em; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 24px; }
 
 .credit { font-size: .88rem; color: var(--text-3); text-align: center; margin-top: 4px; }
+
+/* hand-pick */
+.pick-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pick-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pick-team { background: var(--surface); border-radius: 14px; padding: 10px; display: grid; gap: 8px; align-content: start; }
+.pick-team-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: .95rem; }
+.pick-team-head .chip { width: 24px; height: 24px; font-size: .75rem; }
+.pick-team.b .chip { background: var(--team-b); color: var(--team-b-ink); }
+.slot { min-height: 48px; border-radius: 10px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--bg-2); color: var(--text-3); font-size: .95rem; border: 1.5px dashed rgba(205, 218, 245, .16); }
+.slot.filled { background: var(--surface-2); color: var(--text); border: 0; font-weight: 600; width: 100%; text-align: left; }
+.slot.filled .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slot.filled svg:last-child { width: 16px; height: 16px; color: var(--text-3); flex-shrink: 0; }
+.list-row[disabled] { opacity: .45; }
+
+/* standings places */
+.standings { table-layout: fixed; }
+.standings th.ic, .standings td.ic { width: 40px; padding-left: 0; padding-right: 0; text-align: center; }
+.standings th.n, .standings td.n { width: 58px; }
+.standings td.pl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.standings td.ic { line-height: 0; }
+.place { width: 24px; height: 24px; display: inline-block; vertical-align: middle; }
+.place.gold { color: #F4C64E; }
+.place.silver { color: #CBD5E3; }
+.place.bronze { color: #D48C5A; }
+.place.medal { color: #8E9BB6; }

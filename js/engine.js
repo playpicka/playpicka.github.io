@@ -13,7 +13,7 @@ export const SKILLS = [
 export const ROOM_TTL = 12 * 60 * 60 * 1000;
 
 const HOST_OPS = new Set([
-  'courts.add', 'courts.rename', 'courts.format', 'courts.remove', 'courts.restore',
+  'courts.add', 'courts.rename', 'courts.format', 'courts.remove', 'courts.restore', 'courts.hold', 'courts.autofill', 'match.manual',
   'player.add', 'player.edit', 'player.status',
   'session.start', 'session.end', 'settings',
   'match.result', 'match.fix', 'match.cancel', 'match.score',
@@ -77,7 +77,7 @@ function apply(s, op) {
 
     case 'courts.add': {
       if (!d.id || s.courts.some(c => c.id === d.id)) break;
-      s.courts.push({ id: d.id, name: clean(d.name, 24), format: d.format === 'singles' ? 'singles' : 'doubles', active: true, n: s.courts.length + 1 });
+      s.courts.push({ id: d.id, name: clean(d.name, 24), format: d.format === 'singles' ? 'singles' : 'doubles', active: true, hold: false, n: s.courts.length + 1 });
       fill(s, op);
       break;
     }
@@ -93,6 +93,30 @@ function apply(s, op) {
     }
     case 'courts.remove': {
       const c = court(s, d.id); if (c) c.active = false;
+      break;
+    }
+    case 'courts.hold': {
+      // hold = the hosts pick this court's next players themselves
+      const c = court(s, d.id); if (!c) break;
+      c.hold = !!d.hold;
+      if (!c.hold) fill(s, op);
+      break;
+    }
+    case 'courts.autofill': {
+      // one-off fair pick for a single court (works before Start and on held courts)
+      const c = court(s, d.id); if (!c || !c.active || liveOn(s, c.id)) break;
+      fillCourt(s, op, c);
+      break;
+    }
+    case 'match.manual': {
+      // hand-picked lineup: d.A and d.B are player ids (1v1 or 2v2)
+      const c = court(s, d.court); if (!c || !c.active || liveOn(s, c.id)) break;
+      const A = Array.isArray(d.A) ? d.A.slice(0, 2) : [], B = Array.isArray(d.B) ? d.B.slice(0, 2) : [];
+      if (!A.length || A.length !== B.length) break;
+      const all = [...A, ...B], busy = busyIds(s);
+      if (new Set(all).size !== all.length) break;
+      if (!all.every(id => s.players.get(id)?.status === 'active' && !busy.has(id))) break;
+      makeMatch(s, op, c, A, B, { manual: true });
       break;
     }
     case 'courts.restore': {
@@ -285,16 +309,21 @@ function makeMatch(s, op, c, A, B, extra = {}) {
   return m;
 }
 
+function fillCourt(s, op, c) {
+  let need = c.format === 'singles' ? 2 : 4;
+  const line = queue(s);
+  if (line.length < need && need === 4 && s.settings.shortHanded === 'singles') need = 2;
+  if (line.length < need) return false;
+  const g = pickGroup(s, need, line);
+  if (g) makeMatch(s, op, c, g.A, g.B);
+  return !!g;
+}
+
 function fill(s, op) {
   if (!s.started || s.closed) return;
   for (const c of s.courts) {
-    if (!c.active || liveOn(s, c.id)) continue;
-    let need = c.format === 'singles' ? 2 : 4;
-    let line = queue(s);
-    if (line.length < need && need === 4 && s.settings.shortHanded === 'singles') need = 2;
-    if (line.length < need) continue;
-    const g = pickGroup(s, need, line);
-    if (g) makeMatch(s, op, c, g.A, g.B);
+    if (!c.active || c.hold || liveOn(s, c.id)) continue;
+    fillCourt(s, op, c);
   }
 }
 
@@ -320,7 +349,7 @@ function finish(s, m, winner, op) {
   s.feed.unshift({ t: op.t, match: m.id, text: `${names(winner)} beat ${names(loser)}`, court: c ? courtLabel(c) : '' });
 
   // Winners stay on court (king of the court), up to the stay limit.
-  if (s.settings.afterGame === 'winnersStay' && c && c.active) {
+  if (s.settings.afterGame === 'winnersStay' && c && c.active && !c.hold) {
     const stays = (winner === 'A' ? m.stays : 0) + 1;
     const limit = s.settings.maxStays;
     const winners = m[winner].filter(id => s.players.get(id)?.status === 'active');
