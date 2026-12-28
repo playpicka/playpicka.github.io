@@ -756,7 +756,7 @@ function renderPick() {
       <button type="button" class="btn" data-act="pick-random" ${avail.length && !full ? '' : 'disabled'}>Fill randomly</button>
       <button type="button" class="btn" data-act="pick-balance" ${full && size === 2 ? '' : 'disabled'}>Balance teams</button>
     </div>
-    <div class="field"><span class="label">Tap to add${full ? '' : ` to Team ${pick.A.length <= pick.B.length && pick.A.length < size ? 'A' : 'B'}`}</span>
+    <div class="field"><span class="label">Tap to add${full ? '' : ` to Team ${pick.A.length < size ? 'A' : 'B'}`}</span>
       ${avail.length ? `<div class="list">${avail.map(p => `<button type="button" class="list-row" data-act="pick-add" data-id="${esc(p.id)}" ${full ? 'disabled' : ''}>
         <div class="grow"><div class="title row" style="gap:8px"><span>${esc(p.name)}</span>${skillBars(p.skill)}</div><div class="sub">${p.games ? `Played ${plural(p.games, 'game')}` : 'No games yet'}</div></div>
         <span class="trail">${I.plus}</span></button>`).join('')}</div>` : '<p class="muted">Everyone else is on court right now.</p>'}
@@ -766,9 +766,9 @@ function renderPick() {
 }
 function pickAdd(id) {
   const size = pick.singles ? 1 : 2;
-  if (pick.A.length <= pick.B.length && pick.A.length < size) pick.A.push(id);
+  // fill Team A completely first, then Team B
+  if (pick.A.length < size) pick.A.push(id);
   else if (pick.B.length < size) pick.B.push(id);
-  else if (pick.A.length < size) pick.A.push(id);
 }
 function shuffle(a) { const r = a.slice(); for (let i = r.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [r[i], r[j]] = [r[j], r[i]]; } return r; }
 function balancePick() {
