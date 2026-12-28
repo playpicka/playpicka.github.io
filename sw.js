@@ -1,5 +1,5 @@
 // Offline shell for Picka-Picka. Bump VERSION when you deploy changes.
-const VERSION = 'picka-v5';
+const VERSION = 'picka-v6';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/engine.js', 'js/sync.js', 'js/sprites.js', 'js/config.js',
   'vendor/gun.js', 'vendor/sea.js', 'fonts/bricolage.woff2', 'fonts/figtree.woff2',

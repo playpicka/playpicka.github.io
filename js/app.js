@@ -219,19 +219,17 @@ document.addEventListener('visibilitychange', () => { if (ui.screen === 'room') 
 const send = (k, d) => room?.send(k, d);
 
 // ---------- rendering ----------
+// Update the screen in place: only nodes that actually changed are touched, so an open
+// dropdown, a focused field or a half-typed name survives live updates from other phones.
+let lastHTML = '';
 function render() {
-  // keep what people are typing when live updates arrive
-  const keep = {};
-  const active = document.activeElement;
-  $app.querySelectorAll('input[id], select[id]').forEach(el => { keep[el.id] = el.value; });
-  const focusId = active && $app.contains(active) && active.id ? active.id : null;
-  const sel = focusId && active.setSelectionRange ? [active.selectionStart, active.selectionEnd] : null;
-
   const views = { boot: vLoading, loading: vLoading, name: vName, lobby: vLobby, create: vCreate, join: vJoin, room: vRoom, ended: vEnded };
-  $app.innerHTML = (views[ui.screen] || vLoading)();
-
-  for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el) el.value = v; }
-  if (focusId) { const el = document.getElementById(focusId); if (el) { el.focus({ preventScroll: true }); if (sel && el.setSelectionRange) try { el.setSelectionRange(...sel); } catch {} } }
+  const html = (views[ui.screen] || vLoading)();
+  if (html === lastHTML && $app.firstChild) return;
+  lastHTML = html;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  morphChildren($app, tpl.content);
 
   const live = new Set();
   $app.querySelectorAll('.rally[data-key]').forEach(el => {
@@ -245,6 +243,33 @@ const credit = () => `<p class="credit">Built by Jall Fiel</p>`;
 const BOOT_T = Date.now();
 const connecting = () => Date.now() - BOOT_T < 90000;   // free relays can take ~1 min to wake up
 const syncBadge = () => ui.peers > 0 ? '' : connecting() ? '<span class="connecting">Connecting</span>' : '<span class="offline">Offline</span>';
+
+const sameNode = (a, b) => a.nodeType === b.nodeType && (a.nodeType !== 1 || (a.tagName === b.tagName && a.id === b.id && a.getAttribute('data-key') === b.getAttribute('data-key')));
+function morphChildren(from, to) {
+  const next = [...to.childNodes];
+  next.forEach((n, i) => {
+    const cur = from.childNodes[i];
+    if (!cur) from.appendChild(n);
+    else if (sameNode(cur, n)) morphNode(cur, n);
+    else from.replaceChild(n, cur);
+  });
+  while (from.childNodes.length > next.length) from.removeChild(from.lastChild);
+}
+function morphNode(a, b) {
+  if (a.nodeType === 3 || a.nodeType === 8) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+  for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  if (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') return;   // keep what the person typed
+  if (a.hasAttribute('data-key')) return;                          // animated canvas lives in here
+  if (a.tagName === 'SELECT') {
+    // rebuild options only if they changed, and never while it's open/focused
+    if (document.activeElement === a) return;
+    if (a.innerHTML !== b.innerHTML) { const v = a.value; a.innerHTML = b.innerHTML; if ([...a.options].some(o => o.value === v)) a.value = v; }
+    return;
+  }
+  morphChildren(a, b);
+}
+
 const brand = (extra = '') => `<div class="brand"><img src="assets/mark.svg" alt="" width="40" height="40"><span class="brand-name">Picka<b>-</b>Picka</span>${extra}</div>`;
 const hero = key => `<div class="hero"><div class="hero-lines"></div><div class="rally" data-key="${key}" data-a="2" data-b="2" data-hero="1"></div></div>`;
 
