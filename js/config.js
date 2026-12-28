@@ -3,7 +3,7 @@ export const ROOT = 'picka-picka-v2';
 
 // Your own relay server (see relay/README.md). Paste its URL here, ending in /gun,
 // for example: 'https://picka-picka-relay.onrender.com/gun'
-export const PRIMARY_RELAY = '';
+export const PRIMARY_RELAY = 'https://picka-picka-relay.onrender.com/gun';
 
 // Free community relays (github.com/amark/gun/wiki/volunteer.dht) used as backups.
 // They come and go, so the primary relay above is what makes game night reliable.
