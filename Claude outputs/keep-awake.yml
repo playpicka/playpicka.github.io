@@ -1,0 +1,26 @@
+# Keeps the Picka-Picka relay on Render awake around the clock.
+# Render's free plan sleeps after 15 idle minutes; this pings it every 5 minutes
+# (GitHub can delay scheduled runs, so 5 gives a safe margin under 15).
+# It reads the address from PRIMARY_RELAY in js/config.js, so there is nothing to set here.
+name: Keep relay awake
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: js/config.js
+          sparse-checkout-cone-mode: false
+      - name: Ping relay
+        run: |
+          URL=$(grep -oP "PRIMARY_RELAY\s*=\s*'\K[^']*" js/config.js | sed -E 's#/gun/?$#/#')
+          if [ -z "$URL" ]; then echo "PRIMARY_RELAY is empty in js/config.js, nothing to ping."; exit 0; fi
+          echo "Pinging $URL"
+          curl -fsS --retry 3 --retry-delay 20 --max-time 90 "$URL" && echo

@@ -1,0 +1,12 @@
+# Render Blueprint for the Picka-Picka sync server (Gun relay).
+# Render dashboard: New > Blueprint > pick this repo > Apply.
+services:
+  - type: web
+    name: picka-picka-relay
+    runtime: node
+    plan: free
+    rootDir: relay
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    autoDeploy: true
