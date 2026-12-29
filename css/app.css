@@ -336,3 +336,5 @@ button.list-row:hover { background: var(--surface-2); }
 .place.silver { color: #CBD5E3; }
 .place.bronze { color: #D48C5A; }
 .place.medal { color: #8E9BB6; }
+.switch-btn { justify-self: center; margin-top: 2px; }
+.switch-btn svg { width: 18px; height: 18px; }

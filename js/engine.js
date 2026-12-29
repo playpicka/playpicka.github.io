@@ -13,7 +13,7 @@ export const SKILLS = [
 export const ROOM_TTL = 12 * 60 * 60 * 1000;
 
 const HOST_OPS = new Set([
-  'courts.add', 'courts.rename', 'courts.format', 'courts.remove', 'courts.restore', 'courts.hold', 'courts.autofill', 'match.manual',
+  'courts.add', 'courts.rename', 'courts.format', 'courts.remove', 'courts.restore', 'courts.hold', 'courts.autofill', 'match.manual', 'match.lineup',
   'player.add', 'player.edit', 'player.status',
   'session.start', 'session.end', 'settings',
   'match.result', 'match.fix', 'match.cancel', 'match.score',
@@ -117,6 +117,28 @@ function apply(s, op) {
       if (new Set(all).size !== all.length) break;
       if (!all.every(id => s.players.get(id)?.status === 'active' && !busy.has(id))) break;
       makeMatch(s, op, c, A, B, { manual: true });
+      break;
+    }
+    case 'match.lineup': {
+      // change who is playing in a game that's already on court (switch partners, swap someone in)
+      const m = s.matches.get(d.match); if (!m || m.status !== 'live') break;
+      const A = Array.isArray(d.A) ? d.A.slice(0, 2) : [], B = Array.isArray(d.B) ? d.B.slice(0, 2) : [];
+      if (!A.length || A.length !== B.length) break;
+      const all = [...A, ...B];
+      if (new Set(all).size !== all.length) break;
+      const mine = new Set([...m.A, ...m.B]), busy = busyIds(s);
+      if (!all.every(id => s.players.get(id)?.status === 'active' || mine.has(id))) break;
+      if (!all.every(id => mine.has(id) || !busy.has(id))) break;
+      const same = (x, y) => x.length === y.length && x.every(id => y.includes(id));
+      if (same(A, m.A) && same(B, m.B)) break;
+      m.A = A; m.B = B;
+      m.format = A.length === 1 ? 'singles' : 'doubles';
+      const c = court(s, m.court);
+      m.short = !!c && c.format === 'doubles' && A.length === 1;
+      m.score = { A: 0, B: 0 };
+      m.stays = 0;
+      m.edited = true;
+      fill(s, op);   // anyone swapped out is free again; another empty court may now fill
       break;
     }
     case 'courts.restore': {

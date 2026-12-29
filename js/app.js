@@ -7,7 +7,7 @@ const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet-root');
 const $toast = document.getElementById('toast-root');
 
-const ui = { screen: 'boot', tab: 'courts', lobby: [], pending: null, error: '', busy: false, peers: 0, createFormat: 'doubles', createAfter: 'rotate', createCourts: 2 };
+const ui = { screen: 'boot', tab: 'courts', lobby: [], pending: null, error: '', busy: false, peers: 0, createFormat: 'doubles', createAfter: 'rotate', createCourts: 1 };
 const me = { pair: null, name: LS.get('picka.name', '') };
 let room = null, state = null, prevScores = new Map(), pendingJoin = null, lobbyStop = null;
 
@@ -38,6 +38,7 @@ const I = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
   eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
   download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5"/><path d="M5 20h14"/></svg>',
+  swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
 };
 
@@ -443,7 +444,8 @@ function courtCard(c) {
   if (m) {
     inner = `<div class="rally" data-key="court:${esc(m.id)}" data-a="${m.A.length}" data-b="${m.B.length}"></div>
       <div class="teams">${teamRow(m, 'A', host)}<div class="vs">vs</div>${teamRow(m, 'B', host)}
-        ${host ? `<div class="won-row">${['A', 'B'].map(t => `<button class="btn won-btn ${t === 'B' ? 'b' : ''}" data-act="won" data-m="${esc(m.id)}" data-t="${t}" aria-label="Team ${t} won: ${esc(teamNames(m, t))}"><span class="chip" aria-hidden="true">${t}</span>Won</button>`).join('')}</div>` : ''}</div>
+        ${host ? `<div class="won-row">${['A', 'B'].map(t => `<button class="btn won-btn ${t === 'B' ? 'b' : ''}" data-act="won" data-m="${esc(m.id)}" data-t="${t}" aria-label="Team ${t} won: ${esc(teamNames(m, t))}"><span class="chip" aria-hidden="true">${t}</span>Won</button>`).join('')}</div>
+        <button class="btn btn-sm btn-quiet switch-btn" data-act="pick-edit" data-id="${esc(c.id)}" data-m="${esc(m.id)}">${I.swap}Switch players</button>` : ''}</div>
       ${m.stays ? `<div class="court-foot">${esc(teamNames(m, 'A'))} holding the court, ${plural(m.stays, 'win')} in a row</div>` : ''}
       ${!c.active ? `<div class="court-foot"><span class="closing">Closing after this game</span>${host ? `<button class="btn btn-sm btn-quiet" data-act="court-restore" data-id="${esc(c.id)}">Keep open</button>` : ''}</div>` : ''}`;
   } else {
@@ -722,22 +724,29 @@ function fixSheet(mid) {
 }
 
 // ---------- hand-pick players ----------
-const pick = { court: null, A: [], B: [], singles: false };
-function pickSheet(courtId) {
+const pick = { court: null, match: null, A: [], B: [], singles: false };
+function pickSheet(courtId, matchId = null) {
   const c = state.courts.find(c => c.id === courtId); if (!c) return;
-  Object.assign(pick, { court: courtId, A: [], B: [], singles: c.format === 'singles' });
-  openSheet(`Pick players for ${E.courtLabel(c)}`, '<div class="form" id="pick-body"></div>');
+  const m = matchId && state.matches.get(matchId);
+  if (m) Object.assign(pick, { court: courtId, match: m.id, A: m.A.slice(), B: m.B.slice(), singles: m.A.length === 1 });
+  else Object.assign(pick, { court: courtId, match: null, A: [], B: [], singles: c.format === 'singles' });
+  openSheet(m ? `Switch players on ${E.courtLabel(c)}` : `Pick players for ${E.courtLabel(c)}`, '<div class="form" id="pick-body"></div>');
   renderPick();
 }
 function pickAvailable() {
   const chosen = new Set([...pick.A, ...pick.B]);
-  return E.queue(state).filter(p => !chosen.has(p.id));
+  const m = pick.match && state.matches.get(pick.match);
+  // players taken out of the game being edited come first, so they're easy to put back
+  const outOfGame = m ? [...m.A, ...m.B].filter(id => !chosen.has(id)).map(id => state.players.get(id)).filter(Boolean) : [];
+  return [...outOfGame, ...E.queue(state).filter(p => !chosen.has(p.id))];
 }
 function renderPick() {
   const body = document.getElementById('pick-body'); if (!body || !state) return;
   const size = pick.singles ? 1 : 2;
   // drop anyone who started playing elsewhere or left while the sheet was open
-  const free = new Set(E.queue(state).map(p => p.id));
+  const editing = pick.match && state.matches.get(pick.match);
+  if (pick.match && (!editing || editing.status !== 'live')) { closeSheet(); toast('That game just finished.'); return; }
+  const free = new Set([...E.queue(state).map(p => p.id), ...(editing ? [...editing.A, ...editing.B] : [])]);
   pick.A = pick.A.filter(id => free.has(id)); pick.B = pick.B.filter(id => free.has(id));
   const full = pick.A.length === size && pick.B.length === size;
   const slot = (t, i) => {
@@ -750,17 +759,24 @@ function renderPick() {
   body.innerHTML = `
     <div class="seg">${seg('pfmt', [['doubles', 'Doubles'], ['singles', 'Singles']], pick.singles ? 'singles' : 'doubles')}</div>
     <div class="pick-teams">${team('A')}${team('B')}</div>
+    ${editing ? '<p class="hint" style="margin-top:-6px">Tap a player to take them out, then tap someone waiting to put them in. The score restarts at 0–0.</p>' : ''}
     <div class="pick-row">
-      <button type="button" class="btn" data-act="pick-random" ${avail.length && !full ? '' : 'disabled'}>Fill randomly</button>
+      ${full && size === 2
+        ? `<button type="button" class="btn" data-act="pick-switch">Switch partners</button>`
+        : `<button type="button" class="btn" data-act="pick-random" ${avail.length && !full ? '' : 'disabled'}>Fill randomly</button>`}
       <button type="button" class="btn" data-act="pick-balance" ${full && size === 2 ? '' : 'disabled'}>Balance teams</button>
     </div>
     <div class="field"><span class="label">Tap to add${full ? '' : ` to Team ${pick.A.length < size ? 'A' : 'B'}`}</span>
       ${avail.length ? `<div class="list">${avail.map(p => `<button type="button" class="list-row" data-act="pick-add" data-id="${esc(p.id)}" ${full ? 'disabled' : ''}>
-        <div class="grow"><div class="title row" style="gap:8px"><span>${esc(p.name)}</span>${skillBars(p.skill)}</div><div class="sub">${p.games ? `Played ${plural(p.games, 'game')}` : 'No games yet'}</div></div>
+        <div class="grow"><div class="title row" style="gap:8px"><span>${esc(p.name)}</span>${skillBars(p.skill)}</div><div class="sub">${editing && [...editing.A, ...editing.B].includes(p.id) ? 'In this game now' : p.games ? `Played ${plural(p.games, 'game')}` : 'No games yet'}</div></div>
         <span class="trail">${I.plus}</span></button>`).join('')}</div>` : '<p class="muted">Everyone else is on court right now.</p>'}
     </div>
     <div class="sheet-actions"><button type="button" class="btn btn-quiet spacer" data-act="pick-clear" ${pick.A.length + pick.B.length ? '' : 'disabled'}>Clear</button>
-      <button type="button" class="btn btn-primary" data-act="pick-go" ${full ? '' : 'disabled'}>Start this game</button></div>`;
+      <button type="button" class="btn btn-primary" data-act="pick-go" ${full && (!editing || changed(editing)) ? '' : 'disabled'}>${editing ? 'Update game' : 'Start this game'}</button></div>`;
+}
+function changed(m) {
+  const same = (x, y) => x.length === y.length && x.every(id => y.includes(id));
+  return !(same(pick.A, m.A) && same(pick.B, m.B));
 }
 function pickAdd(id) {
   const size = pick.singles ? 1 : 2;
@@ -918,8 +934,25 @@ const actions = {
   'pick-clear': () => { pick.A = []; pick.B = []; renderPick(); },
   'pick-random': () => { const size = pick.singles ? 1 : 2; for (const p of shuffle(pickAvailable())) { if (pick.A.length === size && pick.B.length === size) break; pickAdd(p.id); } renderPick(); },
   'pick-balance': () => { balancePick(); renderPick(); },
+  'pick-switch': () => {
+    // step through the 3 ways four players can pair up
+    const [w, x, y, z] = [...pick.A, ...pick.B].sort();
+    const ways = [[[w, x], [y, z]], [[w, y], [x, z]], [[w, z], [x, y]]];
+    const has = (t, id) => t.includes(id);
+    const i = ways.findIndex(([P]) => (has(pick.A, P[0]) && has(pick.A, P[1])) || (has(pick.B, P[0]) && has(pick.B, P[1])));
+    [pick.A, pick.B] = ways[(i + 1) % 3];
+    renderPick();
+  },
+  'pick-edit': el => pickSheet(el.dataset.id, el.dataset.m),
   'pick-go': async el => {
     const c = state.courts.find(c => c.id === pick.court);
+    if (pick.match) {
+      const mid = pick.match, A = pick.A.slice(), B = pick.B.slice();
+      await send('match.lineup', { match: mid, A, B });
+      closeSheet();
+      setTimeout(() => { const m = state.matches.get(mid); toast(m && m.A.join() === A.join() && m.B.join() === B.join() ? `Players updated on ${c ? E.courtLabel(c) : 'the court'}` : 'That game changed before your update. Try again.'); }, 300);
+      return;
+    }
     const op = await send('match.manual', { court: pick.court, A: pick.A.slice(), B: pick.B.slice() });
     closeSheet();
     setTimeout(() => {
