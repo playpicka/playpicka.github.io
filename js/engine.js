@@ -353,7 +353,7 @@ function finish(s, m, winner, op) {
     const stays = (winner === 'A' ? m.stays : 0) + 1;
     const limit = s.settings.maxStays;
     const winners = m[winner].filter(id => s.players.get(id)?.status === 'active');
-    if (winners.length === m[winner].length && (limit === 0 || stays <= limit)) {
+    if (winners.length === m[winner].length && (limit === 0 || stays < limit)) {
       const line = queue(s).filter(p => !winners.includes(p.id));
       const n = winners.length;
       if (line.length >= n) {
